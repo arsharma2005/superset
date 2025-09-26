@@ -56,6 +56,7 @@ import setPeriodicRunner, {
 import { PageHeaderWithActions } from 'src/components/PageHeaderWithActions';
 import DashboardEmbedModal from '../EmbeddedModal';
 import OverwriteConfirm from '../OverwriteConfirm';
+import InsightsPanel from '../InsightsPanel';
 import {
   addDangerToast,
   addSuccessToast,
@@ -169,6 +170,8 @@ const Header = () => {
   const dataMask = useSelector(state => state.dataMask);
   const user = useSelector(state => state.user);
   const chartIds = useChartIds();
+  const [showInsightsPanel, setShowInsightsPanel] = useState(false);
+  
 
   const {
     expandedSlices,
@@ -650,6 +653,20 @@ const Header = () => {
         ) : (
           <div css={actionButtonsStyle}>
             {NavExtension && <NavExtension />}
+            {userCanEdit && (  
+              <Button  
+                buttonStyle="secondary"  
+                onClick={() =>  
+                  setShowInsightsPanel(true)  
+                }  
+                data-test="insights-button"  
+                className="action-button"  
+                css={editButtonStyle}  
+                aria-label={t('Insights')}  
+              >  
+                {t('Insights')}  
+              </Button>  
+            )} 
             {userCanEdit && (
               <Button
                 buttonStyle="secondary"
@@ -821,6 +838,11 @@ const Header = () => {
             border-right: none;
           }
         `}
+      />
+      <InsightsPanel  
+        visible={showInsightsPanel}  
+        onClose={() => setShowInsightsPanel(false)}  
+        dashboardId={dashboardInfo.id} 
       />
     </div>
   );
