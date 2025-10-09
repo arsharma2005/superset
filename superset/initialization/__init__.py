@@ -156,6 +156,7 @@ class SupersetAppInitializer:  # pylint: disable=too-many-public-methods
         from superset.row_level_security.api import RLSRestApi
         from superset.security.api import SecurityRestApi
         from superset.sqllab.api import SqlLabRestApi
+        from superset.views.llm import LLMApi    # added line 
         from superset.sqllab.permalink.api import SqlLabPermalinkRestApi
         from superset.tags.api import TagRestApi
         from superset.views.alerts import AlertView, ReportView
@@ -225,6 +226,10 @@ class SupersetAppInitializer:  # pylint: disable=too-many-public-methods
         #
         # Setup regular views
         #
+
+        # Add your LLM API here   
+        appbuilder.add_api(LLMApi)  
+        
         appbuilder.add_link(
             "Home",
             label=__("Home"),

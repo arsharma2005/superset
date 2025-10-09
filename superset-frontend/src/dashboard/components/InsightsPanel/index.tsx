@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { styled } from '@superset-ui/core';
-import { Drawer, Input, Spin, Alert, Checkbox, Button, Card, Tag } from 'antd';
+import { styled, SupersetClient } from '@superset-ui/core';
+import { Drawer, Input, Spin, Alert, Checkbox, Button, Card, Tag, message } from 'antd';
 import { useSelector } from 'react-redux';
 import { useDashboardCharts, useDashboardDatasets } from 'src/hooks/apiResources';
 
@@ -54,10 +54,6 @@ interface Chart {
   viz_type: string;
 }
 
-interface QueryResponse {
-  data: Record<string, any>[];
-}
-
 const InsightsPanel: React.FC<InsightsPanelProps> = ({ visible, onClose, dashboardId }) => {
   const [inputText, setInputText] = useState('');
   const [messages, setMessages] = useState<string[]>([]);
@@ -65,21 +61,10 @@ const InsightsPanel: React.FC<InsightsPanelProps> = ({ visible, onClose, dashboa
   const [selectedChartIds, setSelectedChartIds] = useState<number[]>([]);
   const [isGeneratingInsights, setIsGeneratingInsights] = useState(false);
 
-  // Redux selector for chart states
   const chartStates = useSelector((state: any) => state.charts);
-
-  // Access dashboard data using Superset hooks
   const { result: charts, error: chartsError } = useDashboardCharts(dashboardId);
   const { result: datasets, error: datasetsError } = useDashboardDatasets(dashboardId);
 
-  // Initialize selected charts (all charts by default)
-  useEffect(() => {
-    if (charts && selectedChartIds.length === 0) {
-      setSelectedChartIds((charts as Chart[]).map(chart => chart.id));
-    }
-  }, [charts]);
-
-  // Get filtered charts based on selection
   const selectedCharts = useMemo(() => {
     return (charts as Chart[])?.filter(chart => selectedChartIds.includes(chart.id)) || [];
   }, [charts, selectedChartIds]);
@@ -98,127 +83,69 @@ const InsightsPanel: React.FC<InsightsPanelProps> = ({ visible, onClose, dashboa
     setSelectedChartIds([]);
   };
 
-  // Helper functions for data analysis
-  const calculateTrend = (values: number[]) => {
-    if (values.length < 2) return 'Insufficient data for trend';
-    const first = values[0];
-    const last = values[values.length - 1];
-    const change = ((last - first) / Math.abs(first)) * 100;
-
-    if (Math.abs(change) < 5) return 'Stable trend';
-    if (change > 0) return `Increasing trend (+${change.toFixed(1)}%)`;
-    return `Decreasing trend (${change.toFixed(1)}%)`;
-  };
-
-  const getMinMax = (values: number[]) => {
-    return {
-      min: Math.min(...values),
-      max: Math.max(...values),
-      avg: values.reduce((a, b) => a + b, 0) / values.length,
-    };
-  };
-
-  const analyzeTimePattern = (data: Record<string, any>[]) => {
-    const timestamps = data
-      .map(row => new Date(row.__timestamp))
-      .sort((a, b) => a.getTime() - b.getTime());
-    const start = timestamps[0];
-    const end = timestamps[timestamps.length - 1];
-    const daysDiff = Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
-
-    return `Data spans ${daysDiff} days (${start.toLocaleDateString()} to ${end.toLocaleDateString()})`;
-  };
-
-  const analyzeSelectedChartData = () => {
-    const chartInsights: string[] = [];
-
-    selectedCharts.forEach(chart => {
-      const chartState: any = chartStates[chart.id];
-      const queryResponse: QueryResponse | undefined = chartState?.queriesResponse?.[0];
-
-      if (queryResponse?.data && queryResponse.data.length > 0) {
-        const data = queryResponse.data;
-        const chartName = chart.slice_name;
-
-        // Basic data analysis
-        chartInsights.push(`📊 ${chartName}: Contains ${data.length} data points`);
-
-        // Analyze numeric columns for trends
-        const firstRow = data[0];
-        const numericColumns = Object.keys(firstRow).filter(
-          key => typeof firstRow[key] === 'number' && key !== '__timestamp'
-        );
-
-        numericColumns.forEach(column => {
-          const values = data.map(row => row[column]).filter(v => v !== null && v !== undefined);
-          if (values.length > 1) {
-            const trend = calculateTrend(values as number[]);
-            const minMax = getMinMax(values as number[]);
-            chartInsights.push(
-              `📈 ${chartName} - ${column}: ${trend} (Range: ${minMax.min} to ${minMax.max})`
-            );
-          }
-        });
-
-        // Time series analysis if timestamp exists
-        if (firstRow.__timestamp) {
-          const timeAnalysis = analyzeTimePattern(data);
-          chartInsights.push(`📅 ${chartName}: ${timeAnalysis}`);
-        }
-      } else {
-        chartInsights.push(`⚠️ ${chart.slice_name}: No data available or chart not loaded`);
-      }
-    });
-
-    return chartInsights;
-  };
-
-  const generateComprehensiveInsights = () => {
-    if (!selectedCharts.length) return;
+  const handleGenerateInsights = async () => {
+    if (selectedChartIds.length === 0) {
+      message.warning('Please select at least one chart to analyze.');
+      return;
+    }
 
     setIsGeneratingInsights(true);
-    const newInsights: string[] = [];
+    setInsights(['🤖 Analyzing chart data...']);
 
     try {
-      // Basic dashboard insights
-      newInsights.push(`📊 Analyzing ${selectedCharts.length} of ${(charts as Chart[])?.length || 0} charts`);
+      const chartDataForLLM = selectedCharts
+        .map(chart => {
+          const chartState = chartStates[chart.id];
+          const queryResponse = chartState?.queriesResponse?.[0];
+          if (queryResponse?.data) {
+            return {
+              chartName: chart.slice_name,
+              chartType: chart.viz_type,
+              data: queryResponse.data.slice(0, 100),
+              columns: Object.keys(queryResponse.data[0] || {}),
+            };
+          }
+          return null;
+        }).filter(Boolean);
 
-      // Chart type distribution
-      const chartTypes = selectedCharts.reduce((acc: Record<string, number>, chart) => {
-        const vizType = chart.viz_type || 'unknown';
-        acc[vizType] = (acc[vizType] || 0) + 1;
-        return acc;
-      }, {} as Record<string, number>);
+      if (chartDataForLLM.length === 0) {
+        message.error('No data available for the selected charts.');
+        setInsights(['⚠️ No data found for the selected charts.']);
+        setIsGeneratingInsights(false);
+        return;
+      }
 
-      Object.entries(chartTypes).forEach(([type, count]) => {
-        newInsights.push(`📈 ${count} ${type.replace('_', ' ')} chart(s)`);
+      console.log('Sending to LLM API:', { charts: chartDataForLLM });
+
+      const { json } = await SupersetClient.post({
+        endpoint: '/api/v1/llm/analyze-charts',
+        body: JSON.stringify({
+          charts: chartDataForLLM,
+          context: `Dashboard analysis for ${selectedCharts.length} charts.`,
+        }),
+        headers: { 'Content-Type': 'application/json' },
       });
 
-      // Actual chart data analysis
-      const chartDataInsights = analyzeSelectedChartData();
-      newInsights.push(...chartDataInsights);
+      const llmInsights = json.insights;
+      const insightLines = llmInsights
+        ? llmInsights.split('\n').filter((line: string) => line.trim())
+        : ['No insights were generated.'];
+      
+      setInsights(insightLines);
+      message.success('Insights generated successfully!');
 
-      setInsights(newInsights);
     } catch (error) {
-      console.error('Error generating insights:', error);
-      newInsights.push('⚠️ Error analyzing some chart data');
-      setInsights(newInsights);
+      console.error('Failed to generate insights:', error);
+      message.error('Failed to generate insights from the LLM.');
+      setInsights(['❌ There was an error generating insights. Check the console for details.']);
     } finally {
       setIsGeneratingInsights(false);
     }
   };
 
-  // Auto-generate insights when selection changes
-  useEffect(() => {
-    if (selectedCharts.length > 0 && visible) {
-      generateComprehensiveInsights();
-    }
-  }, [selectedCharts, visible, chartStates]);
-
   const handleSendMessage = () => {
     if (inputText.trim()) {
       setMessages(prev => [...prev, `You: ${inputText}`]);
-
       let response = 'I can analyze your dashboard data. ';
       if (charts && datasets) {
         response += `This dashboard has ${(charts as Chart[]).length} charts using ${(datasets as any[]).length} datasets. `;
@@ -226,11 +153,9 @@ const InsightsPanel: React.FC<InsightsPanelProps> = ({ visible, onClose, dashboa
       } else {
         response += 'Loading dashboard data...';
       }
-
       setTimeout(() => {
         setMessages(prev => [...prev, `Bot: ${response}`]);
       }, 500);
-
       setInputText('');
     }
   };
@@ -246,25 +171,12 @@ const InsightsPanel: React.FC<InsightsPanelProps> = ({ visible, onClose, dashboa
       visible={visible}
       width={450}
     >
-      {hasError && (
-        <Alert
-          message="Error loading dashboard data"
-          description="Unable to fetch charts or datasets"
-          type="error"
-          style={{ marginBottom: 16 }}
-        />
-      )}
-
-      {isLoading && (
-        <div style={{ textAlign: 'center', padding: '20px' }}>
-          <Spin size="large" />
-          <p>Loading dashboard data...</p>
-        </div>
-      )}
+      {hasError && ( <Alert message="Error" description="Could not load data" type="error" /> )}
+      {isLoading && ( <Spin /> )}
 
       {!isLoading && !hasError && (
         <>
-          <Card title="Select Charts to Analyze" size="small" style={{ marginBottom: 16 }}>
+          <Card title="Select Charts to Analyze" size="small">
             <div style={{ marginBottom: 8 }}>
               <Button size="small" onClick={selectAllCharts} style={{ marginRight: 8 }}>
                 Select All
@@ -275,16 +187,14 @@ const InsightsPanel: React.FC<InsightsPanelProps> = ({ visible, onClose, dashboa
             </div>
             <div style={{ maxHeight: 200, overflowY: 'auto' }}>
               {(charts as Chart[])?.map(chart => (
-                <div key={chart.id} style={{ marginBottom: 4 }}>
+                <div key={chart.id}>
                   <Checkbox
                     checked={selectedChartIds.includes(chart.id)}
                     onChange={e => handleChartSelection(chart.id, e.target.checked)}
                   >
                     <span style={{ fontSize: '12px' }}>
                       {chart.slice_name}{' '}
-                      <Tag style={{ marginLeft: 4 }}>
-                        {chart.viz_type}
-                      </Tag>
+                      <Tag>{chart.viz_type}</Tag>
                     </span>
                   </Checkbox>
                 </div>
@@ -294,9 +204,9 @@ const InsightsPanel: React.FC<InsightsPanelProps> = ({ visible, onClose, dashboa
 
           <Button
             type="primary"
-            onClick={generateComprehensiveInsights}
+            onClick={handleGenerateInsights}
             loading={isGeneratingInsights}
-            style={{ marginBottom: 16, width: '100%' }}
+            style={{ width: '100%' }}
           >
             {isGeneratingInsights ? 'Analyzing...' : 'Generate Insights'}
           </Button>
@@ -304,9 +214,7 @@ const InsightsPanel: React.FC<InsightsPanelProps> = ({ visible, onClose, dashboa
           <DataSection>
             <h4>Dashboard Insights</h4>
             {insights.map((insight, index) => (
-              <div key={index} style={{ marginBottom: '4px' }}>
-                {insight}
-              </div>
+              <div key={index}>{insight}</div>
             ))}
           </DataSection>
 
