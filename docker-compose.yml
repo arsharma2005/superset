@@ -131,7 +131,10 @@ services:
       # do not use this docker compose in production
       - ./docker/superset-websocket/config.json:/home/superset-websocket/config.json
     environment:
-      OLLAMA_HOST: "http://host.docker.internal:11434"
+      - PORT=8080
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_SSL=false
 
   superset-init:
     build:
