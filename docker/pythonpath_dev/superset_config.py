@@ -93,13 +93,22 @@ class CeleryConfig:
             "task": "reports.prune_log",
             "schedule": crontab(minute=10, hour=0),
         },
+        # --- NEW PULSE SCHEDULE ---
+        "ai_insights.scheduler": {  
+            "task": "ai_insights.scheduler",  
+            "schedule": crontab(minute="*", hour="*"),  
+        },  
     }
 
 
 CELERY_CONFIG = CeleryConfig
 
-FEATURE_FLAGS = {"ALERT_REPORTS": True}
-ALERT_REPORTS_NOTIFICATION_DRY_RUN = True
+FEATURE_FLAGS = {
+    "ALERT_REPORTS": True,
+    "AI_INSIGHTS_REPORTS": True,
+}
+ALERT_REPORTS_NOTIFICATION_DRY_RUN = False
+
 WEBDRIVER_BASEURL = "http://superset:8088/"  # When using docker compose baseurl should be http://superset_app:8088/  # noqa: E501
 # The base URL for the email report hyperlinks.
 WEBDRIVER_BASEURL_USER_FRIENDLY = WEBDRIVER_BASEURL
@@ -133,3 +142,17 @@ try:
     )
 except ImportError:
     logger.info("Using default Docker config...")
+    
+    
+ENABLE_SCHEDULED_EMAIL_REPORTS = True
+EMAIL_NOTIFICATIONS = True
+
+# SMTP Configuration (Example for Gmail)
+# Replace these with your actual email server details
+SMTP_HOST = "smtp.gmail.com"
+SMTP_STARTTLS = True
+SMTP_SSL = False
+SMTP_PORT = 587
+SMTP_USER = os.getenv("SMTP_USER")  
+SMTP_PASSWORD = os.getenv("SMTP_PASSWORD")
+SMTP_MAIL_FROM = "ai-reporter@yourdomain.com"

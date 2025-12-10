@@ -30,6 +30,7 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    Enum,
 )
 from sqlalchemy.orm import backref, relationship
 from sqlalchemy.schema import UniqueConstraint
@@ -50,7 +51,7 @@ metadata = Model.metadata  # pylint: disable=no-member
 class ReportScheduleType(StrEnum):
     ALERT = "Alert"
     REPORT = "Report"
-
+    AI_INSIGHTS = "ai_insights" 
 
 class ReportScheduleValidatorType(StrEnum):
     """Validator types for alerts"""
@@ -121,6 +122,11 @@ class ReportSchedule(AuditMixinNullable, ExtraJSONMixin, Model):
 
     id = Column(Integer, primary_key=True)
     type = Column(String(50), nullable=False)
+    report_type = Column(  # Add this new field  
+        Enum(ReportScheduleType),  
+        default=ReportScheduleType.REPORT,  
+        nullable=False,  
+    )  
     name = Column(String(150), nullable=False)
     description = Column(Text)
     context_markdown = Column(Text)
